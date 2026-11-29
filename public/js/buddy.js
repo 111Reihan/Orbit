@@ -123,6 +123,7 @@
   }
   function showChips(list) {
     chips.innerHTML = (list || []).slice(0, 4).map((c) => `<button type="button" class="bd-chip">${esc(c)}</button>`).join('');
+    log.scrollTop = log.scrollHeight; // the chip row changes the log's height, so keep the newest message in view
   }
   const GREETING = 'Meow! I am Orbit Buddy. Ask me about your careers, skills, roadmap or how Orbit works.';
   const START_CHIPS = ['What should I do next?', 'Which career fits me?', 'Which skills should I develop?', 'How is readiness calculated?'];
