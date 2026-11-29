@@ -129,5 +129,6 @@ GitHub Actions runs both on every push, with the browser test in Chromium, Firef
 
 ## More
 
+- Product walkthrough: [52-second narrated Orbit demo](career-demo-narrated.webm)
 - Pitch deck: [docs/Orbit-pitch-deck-v2.pptx](docs/Orbit-pitch-deck-v2.pptx)
 - Privacy details inside the app: `privacy.html`
