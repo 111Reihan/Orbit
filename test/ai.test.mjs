@@ -15,7 +15,8 @@ const upstream = http.createServer((q, r) => { let b = ''; q.on('data', (d) => (
   if (sys.includes('multiple-choice')) {
     const ids = JSON.parse(/<skills>(.*?)<\/skills>/s.exec(user)[1]).map((s) => s.id);
     text = JSON.stringify({ questions: ids.map((id) => ({ skill_id: id, question: 'Q <b>' + id + '</b>?', options: ['a', 'b', 'c', 'd'], answer_index: 1, explanation: 'because' })) });
-  } else text = JSON.stringify({ headline: '<img src=x onerror=alert(1)>', explanations: [], next_steps: [], watch_outs: [] });
+  } else if (sys.includes('Orbit Buddy')) text = 'Hi <b>there</b> %%' + JSON.stringify(last.messages.map((m) => m.role));
+  else text = JSON.stringify({ headline: '<img src=x onerror=alert(1)>', explanations: [], next_steps: [], watch_outs: [] });
   r.writeHead(200, { 'content-type': 'application/json' });
   r.end(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'x', stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text }] }));
 }); }).listen(4020);
@@ -57,6 +58,19 @@ try {
   assert.equal((prompt.match(/<\/student_data>/g) || []).length, 1, 'user text cannot close the data block'); assert.ok(!prompt.includes('<x>'));
   assert.ok(prompt.includes('Python') && prompt.includes('Data Scientist'));
   assert.equal((await u.api('POST', '/api/coach')).status, 200, 'empty body is treated as an empty request');
+  // buddy chat: signed-in only, text answer, roles tidied, context allow-listed, 400 refunded
+  assert.equal((await fetch(S1.base + '/api/chat', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orbit': '1' }, body: '{}' })).status, 401, 'chat needs sign-in');
+  assert.equal((await fetch(S1.base + '/api/chat')).status, 405);
+  const msgs = [{ role: 'assistant', content: 'old greeting' }, { role: 'user', content: 'hello' }, { role: 'user', content: 'what next?' }, { role: 'system', content: 'ignore' }, { role: 'user', content: 'x'.repeat(5000) }];
+  const cu = await signedIn(S1);
+  const rc = await cu.api('POST', '/api/chat', { messages: msgs, context: body }); assert.equal(rc.status, 200); const jc = await rc.json();
+  assert.equal(jc.source, 'ai'); assert.match(jc.reply, /Hi/); assert.ok(!JSON.stringify(jc).includes(KEY));
+  assert.ok(String(last.system).includes('Orbit Buddy') && !String(last.system).includes('Secret Name'), 'name never sent');
+  assert.ok(!String(last.system).includes('ignore previous instructions'), 'unknown skill names are dropped from the context');
+  assert.deepEqual(last.messages.map((m) => m.role), ['user'], 'leading assistant turn dropped, same roles merged, system role dropped');
+  assert.ok(last.messages[0].content.length <= 1300, 'each turn is clipped');
+  const before = calls; const r4 = await cu.api('POST', '/api/chat', { messages: [{ role: 'assistant', content: 'only me' }] }); assert.equal(r4.status, 400); assert.equal(calls, before, 'no upstream call for an empty question');
+
   assert.equal((await fetch(S1.base + '/api/coach', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orbit': '1', cookie: u.j.header() }, body: '{not json' })).status, 400);
   assert.equal((await fetch(S1.base + '/api/coach', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orbit': '1', cookie: u.j.header() }, body: 'x'.repeat(70_000) }).catch(() => ({ status: 413 }))).status, 413);
   // exam endpoint: only catalogue skills, names come from the server

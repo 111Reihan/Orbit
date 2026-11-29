@@ -11,7 +11,7 @@ import * as db from './lib/db.js';
 import { limited, csrfOk } from './lib/guard.js';
 import { SECURE, IS_PROD, IS_TEST, LOCAL, HOST, isLoopback, BASE, TRUST_PROXY, AI_DAILY_TOTAL, AI_DAILY_USER, AI_PER_MIN_USER } from './lib/config.js';
 import { mailMode } from './lib/mail.js';
-import { MODEL, hasKey, aiReady, coach, genExam } from './lib/ai.js';
+import { MODEL, hasKey, aiReady, coach, chat, genExam } from './lib/ai.js';
 if (IS_PROD && !SECURE && !LOCAL) { console.error('Refusing to start: BASE_URL must be https:// in production, otherwise cookies cannot be marked Secure.'); process.exit(1); }
 if (!IS_PROD && !IS_TEST && !isLoopback(HOST)) { console.error(`Refusing to start: BASE_URL is localhost (dev mode) but HOST=${HOST} is reachable from the network. Set BASE_URL to your public https URL, or NODE_ENV=production.`); process.exit(1); }
 const legacy = db.importLegacy(process.env.ORBIT_DATA_FILE || path.join(path.dirname(fileURLToPath(import.meta.url)), 'data', 'orbit.json'));
@@ -100,8 +100,8 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ai: await aiReady(), email: auth.emailEnabled(), mail: mailMode() });
     }
     if (await auth.handle(req, res, url, { json, readBody })) return;
-    if (url.pathname === '/api/exam' || url.pathname === '/api/coach') {
-      const isExam = url.pathname === '/api/exam';
+    if (url.pathname === '/api/exam' || url.pathname === '/api/coach' || url.pathname === '/api/chat') {
+      const isExam = url.pathname === '/api/exam', isChat = url.pathname === '/api/chat';
       if (req.method !== 'POST') return json(res, 405, { error: 'Use POST' });
       if (!csrfOk(req)) return json(res, 403, { error: 'Forbidden' });
       if (!(await aiReady())) return json(res, 503, { error: 'AI is not configured on this server.' + (isExam ? '' : ' Using demo mode.') });
@@ -118,11 +118,13 @@ const server = http.createServer(async (req, res) => {
         return json(res, e.status || 400, { error: e.status === 413 ? 'Request too large' : 'Invalid JSON' });
       }
       try {
+        if (isChat) return json(res, 200, { source: 'ai', model: MODEL, reply: await chat(body) });
         return isExam ? json(res, 200, { source: 'ai', model: MODEL, questions: await genExam(body) })
           : json(res, 200, { source: 'ai', model: MODEL, result: await coach(body) });
       } catch (e) {
         giveBack(); console.error('AI error:', e.status || '', e.message);
         if (e.status === 400 && isExam) return json(res, 400, { error: 'Pick at least one valid skill.' });
+        if (e.status === 400 && isChat) return json(res, 400, { error: 'Type a question first.' });
         return json(res, e.status === 422 ? 422 : 502, { error: isExam ? 'The AI could not write questions right now. The built-in question bank still works.' : 'The AI service could not complete this request. Demo mode will be used instead.' });
       }
     }
